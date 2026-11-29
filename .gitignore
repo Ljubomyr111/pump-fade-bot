@@ -1,0 +1,11 @@
+.env
+config.yaml
+state/
+logs/
+reports/
+data/
+.venv/
+__pycache__/
+*.pyc
+research/*.pkl
+research/results.csv
