@@ -27,13 +27,13 @@ market_filter:
 # Volatility unit = std of 1h log returns over 30 days x sqrt(24) ("daily volatility", ~3-7% for these coins).
 # Stop-loss and take-profit are multiples of it, so every coin gets levels that fit its own noise.
 strategies:
-  s1_pump_fade:             # BEST in research: short a +7% pump of a low-fundamental coin in a downtrend
+  s1_pump_fade:             # BEST in research: short a +5% pump of a low-fundamental coin in a downtrend
     enabled: true
     kind: pump
     universe: shitcoins
-    trigger: 0.07           # close >= 7% above the lowest low of the last 24h
-    sl_vol: 0.75
-    tp_vol: 3.0
+    trigger: 0.05           # close >= 5% above the lowest low of the last 24h (sweep 3-20%: 5-9% works, >=10% fails)
+    sl_vol: 0.5             # stop = 0.5 x daily volatility (~2-3%)
+    tp_vol: 3.0             # take-profit = 3 x daily volatility (~12-18%), ratio 1:6
     risk_per_trade: 0.015   # 1.5% of equity lost if the stop is hit (backtest: 1.5% beat 2% on return AND drawdown)
     cooldown_hours: 72      # one signal per coin per 72h
   s2_trend_short:           # short every coin in a downtrend once a day (rides the trend)

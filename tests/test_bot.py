@@ -50,7 +50,7 @@ def test_signal_rules(cfg):
     row = f.iloc[2499]
     s1 = cfg.enabled[0]
     sig = strategies.check(s1, "TRUMP", f.index[2499], row, btc_down=True)
-    assert sig and sig.stop_pct == pytest.approx(0.75 * row.dvol) and sig.take_pct == pytest.approx(3 * row.dvol)
+    assert sig and sig.stop_pct == pytest.approx(0.5 * row.dvol) and sig.take_pct == pytest.approx(3 * row.dvol)
     assert sig.sl > sig.price > sig.tp
     assert strategies.check(s1, "TRUMP", f.index[2499], row, btc_down=False) is None
 
