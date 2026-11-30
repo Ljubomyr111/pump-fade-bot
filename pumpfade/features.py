@@ -21,5 +21,4 @@ def compute(df: pd.DataFrame) -> pd.DataFrame:
     lr = np.log(c).diff()
     f["dvol"] = lr.rolling(720, min_periods=240).std().shift(1) * np.sqrt(24)          # daily volatility
     f["down"] = (c < f["ema30"]) & (f["ret30"] < 0)
-    f["up"] = (c > f["ema30"]) & (f["ret30"] > 0)       # rising market: used to switch the second (long) bot on
     return f

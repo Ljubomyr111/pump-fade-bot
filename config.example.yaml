@@ -62,18 +62,6 @@ universes:
          UNI, XLM, XRP, ZEC, HBAR, BTC]
   # "all" = shitcoins + alts. Coins your exchange does not list are skipped automatically.
 
-bull_bot:                   # SECOND BOT for rising markets: Passivbot (github.com/enarjord/passivbot), off by default
-  enabled: false            # pump-fade shorts only while BTC falls; this runs Passivbot (long, buys dips) while it rises
-  passivbot_dir: ../passivbot          # where scripts/install_passivbot.bat put it (next to this folder)
-  config: configs/pumpfade_bull.json   # your Passivbot config, relative to passivbot_dir
-  confirm_hours: 48         # BTC must be above its 30-day EMA with positive 30-day return for 48 h in a row to
-                            # switch ON, and not for 48 h to switch OFF (2025-26: ~26 switches, ~39% of the time ON)
-  on_market_turn: tp_only   # when the rising market ends: tp_only = no new buys, open positions keep only take-profits
-                            #   graceful_stop = keep managing them (may average down) | panic = close all at market
-  exclude_pump_fade_coins: true   # Passivbot never trades the coins pump-fade shorts (needed on ONE shared account)
-  # Strongly recommended: run Passivbot on a separate sub-account with its own API key (api-keys.json in passivbot_dir).
-  # In paper mode Passivbot is NOT launched (it has no paper mode); the switch is only logged.
-
 llm_veto:                   # optional: an LLM reads recent headlines and may CANCEL a short on a strong catalyst
   enabled: false
   model: meta/muse-spark-1.3-contributor   # any model on your LLM_BASE_URL (OpenRouter by default)

@@ -5,8 +5,6 @@
   backtest   replay the strategy on history (download candles first with: download)
   download   fetch public 1h candles for all configured coins into data/
   status     print the current report
-  regimes    list the rising-market windows in which the second bot (Passivbot) would run
-  bullbot-backtest   run Passivbot's own backtester on those windows (Passivbot must be installed)
 """
 from __future__ import annotations
 
@@ -35,7 +33,7 @@ def _logging(cfg, verbose: bool) -> None:
 
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(prog="pumpfade")
-    ap.add_argument("command", choices=["run", "check", "backtest", "download", "status", "regimes", "bullbot-backtest"])
+    ap.add_argument("command", choices=["run", "check", "backtest", "download", "status"])
     ap.add_argument("--config")
     ap.add_argument("--data", default="data", help="candles folder for backtest/download")
     ap.add_argument("--start")
@@ -57,14 +55,6 @@ def main(argv=None) -> None:
             logging.getLogger("pumpfade").setLevel(logging.WARNING)
         report, _, _ = run(cfg, a.data, a.start, a.end, str(cfg.paths["reports"]))
         print(report)
-        return
-    if a.command == "regimes":
-        from pumpfade.bull_backtest import regimes
-        regimes(cfg, a.data, str(cfg.paths["reports"]), a.start, a.end)
-        return
-    if a.command == "bullbot-backtest":
-        from pumpfade.bull_backtest import passivbot_backtest
-        passivbot_backtest(cfg, str(cfg.paths["reports"]))
         return
     if a.command == "status":
         f = Path(cfg.paths["reports"]) / f"report_{cfg.mode}.md"
@@ -95,19 +85,6 @@ def main(argv=None) -> None:
             f = data.features(cfg.filter_symbol, now.floor("h") - pd.Timedelta(hours=1))
             log.info("%s candles: %d, market filter (downtrend) = %s", cfg.filter_symbol, 0 if df is None else len(df),
                      None if f is None else bool(f["down"]))
-            if f is not None:
-                log.info("rising-market filter (second bot) = %s", bool(f.get("up", False)))
-            bb = cfg.bull_bot or {}
-            if bb.get("enabled"):
-                from pumpfade.bullbot import PassivbotController
-                from pumpfade.config import ROOT
-                ctl = PassivbotController(bb, ROOT, [], live=False, logs_dir=Path(cfg.paths["logs"]))
-                exe = ctl._default_command(ctl.user_config)[0]
-                log.info("bull_bot: Passivbot dir %s | program %s | config %s | on market turn: %s", ctl.dir,
-                         "OK" if Path(exe).exists() else "MISSING (run install_passivbot.bat)",
-                         "OK" if ctl.user_config.exists() else "MISSING", ctl.on_turn)
-            else:
-                log.info("bull_bot (Passivbot in rising markets): disabled")
             log.info("LLM veto: %s, Telegram: %s", "on" if cfg.llm.get("enabled") and cfg.secrets.get("LLM_API_KEY") else "off",
                      "on" if cfg.telegram and cfg.secrets.get("TELEGRAM_BOT_TOKEN") else "off")
             log.info("check OK")
@@ -122,12 +99,7 @@ def main(argv=None) -> None:
     else:
         from pumpfade.brokers import PaperBroker
         broker = PaperBroker(cfg.paper_cash, cfg.taker_fee, cfg.slippage)
-    from pumpfade import bullbot
-    bull = bullbot.from_config(cfg, live=cfg.mode == "live")
-    if bull is not None:
-        log.info("bull_bot ON: Passivbot runs in rising markets (%s), on market turn -> %s",
-                 "launched for real" if bull.live else "paper: only logged", bull.on_turn)
-    Bot(cfg, data, broker, Notifier(cfg), bull_bot=bull).run_forever()
+    Bot(cfg, data, broker, Notifier(cfg)).run_forever()
 
 
 if __name__ == "__main__":
