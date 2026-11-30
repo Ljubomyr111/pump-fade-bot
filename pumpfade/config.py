@@ -48,6 +48,7 @@ class Config:
     telegram: bool
     paths: Dict[str, Path]
     secrets: Dict[str, str] = field(default_factory=dict)
+    bull_bot: Dict = field(default_factory=dict)
 
     def universe(self, name: str) -> List[str]:
         if name == "all":
@@ -109,7 +110,8 @@ def load(path: Optional[str] = None) -> Config:
                  telegram=bool(raw.get("notify", {}).get("telegram", False)), paths=paths,
                  secrets={k: os.environ.get(k, "") for k in ("EXCHANGE_API_KEY", "EXCHANGE_API_SECRET",
                                                              "EXCHANGE_API_PASSWORD", "LLM_API_KEY", "LLM_BASE_URL",
-                                                             "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID")})
+                                                             "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID")},
+                 bull_bot=raw.get("bull_bot", {}) or {})
     if cfg.mode not in ("paper", "live"):
         raise ValueError("mode must be 'paper' or 'live'")
     if cfg.history_hours < 2200:

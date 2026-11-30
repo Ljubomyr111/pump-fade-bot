@@ -10,14 +10,19 @@ from typing import Dict, List, Optional
 import pandas as pd
 
 from pumpfade import news_veto, risk, strategies
+from pumpfade.regime import RegimeSwitch
 
 log = logging.getLogger("pumpfade")
 HOUR = pd.Timedelta(hours=1)
 
 
 class Bot:
-    def __init__(self, cfg, data, broker, notifier=None, persist: bool = True, use_llm: bool = True) -> None:
+    def __init__(self, cfg, data, broker, notifier=None, persist: bool = True, use_llm: bool = True,
+                 bull_bot=None) -> None:
         self.cfg, self.data, self.broker = cfg, data, broker
+        self.bull_bot = bull_bot                                   # optional PassivbotController (bullbot.py)
+        self.regime = RegimeSwitch(int((cfg.bull_bot or {}).get("confirm_hours", 48)))
+        self._regime_warm = False
         self.notifier = notifier
         self.persist = persist
         self.use_llm = use_llm and bool(cfg.llm.get("enabled"))
@@ -50,12 +55,14 @@ class Bot:
         self.day_pnl, self.day_start = st.get("day_pnl", {}), st.get("day_start", {})
         self.closed = st.get("closed", [])
         self.last_step = st.get("last_step")
+        self.regime.restore(st.get("regime", {}))
 
     def _save(self) -> None:
         if not self.persist:
             return
         st = {"broker": self.broker.dump(), "last_signal": self.last_signal, "day_pnl": self.day_pnl,
-              "day_start": self.day_start, "closed": self.closed[-1000:], "last_step": self.last_step}
+              "day_start": self.day_start, "closed": self.closed[-1000:], "last_step": self.last_step,
+              "regime": self.regime.dump()}
         tmp = self._state_file.with_suffix(".tmp")
         tmp.write_text(json.dumps(st, indent=1, default=str), encoding="utf-8")
         tmp.replace(self._state_file)
@@ -66,7 +73,7 @@ class Bot:
             with (Path(self.cfg.paths["logs"]) / "journal.jsonl").open("a", encoding="utf-8") as f:
                 f.write(json.dumps({"t": pd.Timestamp.now(tz="UTC").isoformat(), "event": kind, "text": text, **kw},
                                    default=str) + "\n")
-        if self.notifier and kind in ("open", "close", "error", "start"):
+        if self.notifier and kind in ("open", "close", "error", "start", "regime"):
             self.notifier.send(text)
 
     # ------------------------------------------------------------------ one candle
@@ -99,6 +106,21 @@ class Bot:
         # 2) entries
         btc = self.data.features(self.cfg.filter_symbol, t_bar)
         btc_down = bool(btc is not None and bool(btc["down"]))
+        if btc is not None and self.regime.since is None and not self._regime_warm:
+            self._warm_regime(t_bar)
+        if btc is not None:                                    # rising-market switch for the second bot
+            flip = self.regime.update(t_close, bool(btc.get("up", False)))
+            if flip:
+                self._event("regime", f"MARKET REGIME: rising market {'STARTED' if flip == 'on' else 'ENDED'} "
+                                      f"(BTC {'above' if flip == 'on' else 'no longer above'} its 30-day EMA "
+                                      f"for {self.regime.confirm_hours} h)")
+        if self.bull_bot is not None:
+            try:
+                msg = self.bull_bot.apply(self.regime.on)
+                if msg:
+                    self._event("regime", msg)
+            except Exception as exc:
+                self._event("error", f"bull_bot: {exc}")
         day = t_close.strftime("%Y-%m-%d")
         start_eq = self.day_start.setdefault(day, equity)
         blocked = self.day_pnl.get(day, 0.0) <= -self.cfg.daily_loss_limit * start_eq
@@ -123,6 +145,16 @@ class Bot:
         self._save()
         if self.persist:
             self._report(equity)
+
+    def _warm_regime(self, t_bar: pd.Timestamp) -> None:
+        """First start: replay the last 30 days of BTC so the switch starts in the right state, not 'off'."""
+        self._regime_warm = True
+        ff = self.data.feature_frame(self.cfg.filter_symbol) if hasattr(self.data, "feature_frame") else None
+        if ff is None:
+            return
+        ff = ff[(ff.index < t_bar) & (ff.index >= t_bar - 720 * HOUR)].dropna(subset=["ret30"])
+        for t, up in ff["up"].items():
+            self.regime.update(t + HOUR, bool(up))
 
     def _enter(self, sig: strategies.Signal, t_close: pd.Timestamp, equity: float, blocked: bool) -> None:
         b = sig.base
@@ -181,6 +213,8 @@ class Bot:
     def _report(self, equity: float) -> None:
         lines = [f"# pump-fade-bot — {self.cfg.mode.upper()}", "",
                  f"Updated {pd.Timestamp.now(tz='UTC'):%Y-%m-%d %H:%M} UTC. Equity {equity:.2f} {self.cfg.quote}.", "",
+                 f"Market regime: {'RISING (second bot on)' if self.regime.on else 'not rising (shorts allowed when BTC falls)'}"
+                 f"{' since ' + self.regime.since[:16] if self.regime.since else ''}.", "",
                  "| Strategy | Closed | Win rate | Sum PnL | Avg R | Open now |", "|---|---|---|---|---|---|"]
         for s in self.cfg.strategies:
             cl = [c for c in self.closed if c["strategy"] == s.name]

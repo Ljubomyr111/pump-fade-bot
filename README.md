@@ -140,6 +140,47 @@ Linux / VPS: `scripts/setup.sh`, потім `scripts/run.sh check|paper|live|bac
 Увімкнути: `llm_veto.enabled: true` + `LLM_API_KEY` у `.env` (будь-яка OpenAI-сумісна API, за замовчуванням
 OpenRouter). Якщо LLM недоступна, бот торгує без фільтра.
 
+## Другий бот для зростаючого ринку (Passivbot)
+
+pump-fade шортить лише коли BTC падає, тож на зростаючому ринку простоює. Щоб гроші не стояли, бот уміє
+керувати другим ботом — **[Passivbot](https://github.com/enarjord/passivbot)** (open source, The Unlicense):
+він купує просідання на ф'ючерсах (лонг, трейлінг-сітка з усередненням).
+
+**Перемикач режиму.** Кожну годину бот дивиться на BTC: «зростаючий ринок» = BTC вище 30-денної EMA і
+30-денна дохідність > 0 (дзеркало фільтра для шортів). Щоб не смикатися туди-сюди, перемикач спрацьовує лише
+коли сигнал тримається **48 годин поспіль** (`confirm_hours`). На даних 2025-01 – 2026-11: 13 періодів,
+263 з 667 днів (39% часу) — `python -m pumpfade regimes`.
+
+| Ринок | pump-fade | Passivbot |
+|---|---|---|
+| BTC падає | шортить пампи | не відкриває нових позицій |
+| BTC росте (48 год) | не торгує | працює у звичайному режимі |
+| Зростання скінчилось | — | `on_market_turn`: `tp_only` (за замовчуванням: нових покупок і усереднень немає, лишаються тейки), `graceful_stop` або `panic` (закрити все) |
+
+Технічно: бот запускає Passivbot окремим процесом з копією вашого конфігу, де виставлено
+`live.forced_mode_long/short`, і перезапускає його при зміні режиму. Монети, які шортить pump-fade, додаються в
+`ignored_coins` Passivbot, щоб боти не торгували одну монету в різні боки. Якщо Passivbot впав — перезапуск
+(не частіше 3 разів на годину). Лишився процес від минулого запуску — його зупиняють перед стартом нового.
+**У paper-режимі Passivbot не запускається** (у нього немає паперової торгівлі), перемикання лише пишеться в лог.
+
+**Чесно про ризики і цифри.**
+- Цифри дохідності Passivbot ми **не перевіряли** на своїх даних: його бектестер качає хвилинні свічки з біржі.
+  Перевірка на вашому ПК: `scripts\bull_backtest.bat` — прожене Passivbot по кожному періоду зростання і складе
+  результат (`reports/bullbot_backtest.csv`).
+- «Зростаючий ринок» у 2025–26 був слабким: за всі 13 періодів кошик топ-монет дав лише ≈ +7%, BTC ≈ +16%.
+  Обвал 10 жовтня 2025 стався **всередині** періоду «зростання» — фільтр від таких подій не захищає.
+- Passivbot усереднює збиткові позиції. Це заробляє на коливаннях, але одне різке падіння може забрати велику
+  частину депозиту. Обмежуйте `total_wallet_exposure_limit` у його конфігу.
+- **Найкраще — окремий субакаунт** біржі з окремим API-ключем для Passivbot і лише тією сумою, яку не шкода.
+
+**Встановлення (Windows).**
+1. Потрібні Git, Python 3.12 (поруч з вашим Python) і Rust з [rustup.rs](https://rustup.rs) — він попросить
+   поставити Visual Studio C++ Build Tools, погодьтесь.
+2. `scripts\install_passivbot.bat` — поставить Passivbot v8.2.0 у сусідню папку `..\passivbot`.
+3. Впишіть ключ у `..\passivbot\api-keys.json`, а назву акаунта — у `configs\pumpfade_bull.json` → `live.user`.
+4. `scripts\bull_backtest.bat` — перевірка на історії.
+5. `config.yaml` → `bull_bot: enabled: true`, далі `check.bat` покаже, чи все знайдено.
+
 ## Команди
 
 ```
@@ -148,6 +189,8 @@ python -m pumpfade check       # перевірка налаштувань і к
 python -m pumpfade download    # публічні свічки + funding у data/
 python -m pumpfade backtest    # бектест на data/ (звіт у reports/)
 python -m pumpfade status      # поточний звіт
+python -m pumpfade regimes     # періоди «зростаючого ринку», коли працює Passivbot (reports/bull_windows.csv)
+python -m pumpfade bullbot-backtest   # бектест Passivbot на цих періодах (потрібен встановлений Passivbot)
 ```
 
 Логи: `logs/bot.log`, події: `logs/journal.jsonl`, звіт: `reports/report_<mode>.md`, стан: `state/`.
@@ -166,9 +209,12 @@ pumpfade/
   news_veto.py   необов'язковий LLM-фільтр новин
   notify.py      Telegram
   backtest.py    завантаження історії і бектест
+  regime.py      перемикач «зростаючий ринок» з підтвердженням 48 год
+  bullbot.py     керування Passivbot: запуск, режими, виключені монети, перезапуск
+  bull_backtest.py  періоди зростання + бектест Passivbot на них
 research/        скрипти дослідження і таблиці результатів
 docs/            RESEARCH.md і графіки
-scripts/         setup / configure / check / paper / live / backtest / autostart / no_sleep (Windows), setup.sh і run.sh (Linux)
+scripts/         setup / configure / check / paper / live / backtest / install_passivbot / bull_backtest / autostart / no_sleep (Windows), setup.sh і run.sh (Linux)
 tests/           pytest
 ```
 
@@ -205,3 +251,9 @@ reduce-only stop/take orders. Backtest Apr-2025..Nov-2026 on 22 coins: $330 -> $
 drawdown at 1.5% risk (fees 0.05% + slippage 0.05% per side, no funding); trigger chosen by a 3-20% sweep. Paper mode by default; live needs `mode: live`, your own keys
 in `.env`, and `--confirm-live`. Setup: `scripts/setup.(bat|sh)`, then `check`, `start_paper`, `start_live`.
 Not financial advice.
+
+Optional second bot for rising markets: with `bull_bot.enabled: true` the bot runs
+[Passivbot](https://github.com/enarjord/passivbot) (long grid) while BTC has been above its 30-day EMA with a positive
+30-day return for 48 h, and restarts it in `tp_only` mode (or `graceful_stop` / `panic`) when that ends. Passivbot is
+not launched in paper mode. Its returns were not verified here; `python -m pumpfade regimes` + `bullbot-backtest`
+run Passivbot's own backtester on each rising-market window. Use a separate sub-account.

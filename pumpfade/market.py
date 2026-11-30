@@ -100,6 +100,10 @@ class LiveData:
             return None
         return compute(df).iloc[-1]
 
+    def feature_frame(self, base: str) -> Optional[pd.DataFrame]:
+        df = self.candles.get(base)
+        return None if df is None else compute(df)
+
 
 class HistoricalData:
     """Backtest source: precomputed candles + features from CSV files (datetime,open,high,low,close)."""
@@ -153,3 +157,6 @@ class HistoricalData:
         if i is None or i < 2200:
             return None
         return self.f[base].iloc[i]
+
+    def feature_frame(self, base: str) -> Optional[pd.DataFrame]:
+        return self.f.get(base)
